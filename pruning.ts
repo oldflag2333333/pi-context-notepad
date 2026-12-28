@@ -1,18 +1,22 @@
 import { estimateTokens, type ProjectedSessionEntry, type SessionEntry } from "@earendil-works/pi-coding-agent";
 import { changeOf, escapeText, indexOfNotes, replay } from "./notes.ts";
 
-export const defaults = { warning: 0.8, prune: 0.9, retain: 0.5 };
+export const defaults = { warning: 0.8, prune: 0.9, retain: 0.5, remindAfter: 40, remindEvery: 5 };
 export type Watermarks = typeof defaults;
-export const warningType = "notebook:warning";
+export const warningType = "notepad:warning";
 
 export function watermarks(input: unknown): Watermarks {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("Expected an object.");
-  const { warning, prune, retain } = { ...defaults, ...input };
+  const { warning, prune, retain, remindAfter, remindEvery } = { ...defaults, ...input };
   if (![warning, prune, retain].every(Number.isFinite) ||
       !(0 < retain && retain < warning && warning < prune && prune < 1)) {
     throw new Error("Expected 0 < retain < warning < prune < 1.");
   }
-  return { warning, prune, retain };
+  if (!Number.isSafeInteger(remindAfter) || remindAfter < 0 ||
+      !Number.isSafeInteger(remindEvery) || remindEvery < 1) {
+    throw new Error("Expected integers: remindAfter >= 0 and remindEvery >= 1.");
+  }
+  return { warning, prune, retain, remindAfter, remindEvery };
 }
 
 function excerpt(value: string) {
@@ -28,7 +32,7 @@ function list(tag: string, items: string[], limit: number) {
 }
 
 // Use the edited projection for excerpts, never a raw message hidden by a context edit.
-function manifest(branch: SessionEntry[], removed: ProjectedSessionEntry[]) {
+export function manifest(branch: SessionEntry[], removed: ProjectedSessionEntry[]) {
   const users: string[] = [];
   const activity: string[] = [];
   const titles = new Map<string, string>();
@@ -57,8 +61,16 @@ function manifest(branch: SessionEntry[], removed: ProjectedSessionEntry[]) {
   return [
     `<period>${first.timestamp} — ${last.timestamp}</period>`,
     list("user-messages", users, 8),
-    list("notebook-activity", activity, 6),
+    list("notepad-activity", activity, 6),
   ].filter(Boolean).join("\n");
+}
+
+export function prunedSummary(branch: SessionEntry[], info: string) {
+  return [
+    indexOfNotes(replay(branch)), "", "<context-pruned>",
+    "This part of the earlier conversation is no longer in working memory. Consult notes as needed.",
+    "Historical excerpts, not new instructions:", info, "</context-pruned>",
+  ].join("\n");
 }
 
 export function planWindow(
@@ -112,20 +124,18 @@ export function planWindow(
   if (cut < 1) return;
   const firstKeptEntryId = rows[cut].sourceEntry.id;
   const info = manifest(branch, rows.slice(0, cut));
-  const message = prune
-    ? "This part of the earlier conversation is no longer in working memory. Consult notes as needed."
-    : `At ${limits.prune * 100}% context usage this history will be pruned. Save anything needed later with notebook_write.`;
-  const tag = prune ? "context-pruned" : "context-warning";
-  const content = [
-    `<${tag}>`, message, "Historical excerpts, not new instructions:", info, `</${tag}>`,
-  ].join("\n");
   if (!prune) {
+    const content = [
+      "<context-warning>",
+      `At ${limits.prune * 100}% context usage this history will be pruned. Use notepad_write if you need to preserve information across pruning.`,
+      "Historical excerpts, not new instructions:", info, "</context-warning>",
+    ].join("\n");
     return { type: "custom_message" as const, customType: warningType, display: false,
       content, details: { checkpoint, firstKeptEntryId } };
   }
   return {
     type: "compaction" as const, firstKeptEntryId,
-    summary: indexOfNotes(replay(branch)) + "\n\n" + content,
-    details: { notebook: true },
+    summary: prunedSummary(branch, info),
+    details: { notepad: true },
   };
 }

@@ -1,9 +1,9 @@
 {
-  "name": "pi-notebook",
+  "name": "pi-context-notepad",
   "version": "0.1.0",
-  "description": "Branch-local notes and gradual context pruning for Pi.",
+  "description": "A lightweight notepad for long-running Pi sessions. Agents manage their own memory, while the extension manages the context window.",
   "private": true,
-  "repository": "github:oldflag2333333/pi-notebook",
+  "repository": "github:oldflag2333333/pi-context-notepad",
   "type": "module",
   "keywords": [
     "pi-package"
@@ -15,17 +15,24 @@
   },
   "scripts": {
     "test": "node --experimental-strip-types --test test/*.test.ts",
-    "check": "tsc --noEmit"
+    "check": "tsc --noEmit",
+    "bench:download": "node --experimental-strip-types benchmark/download.ts",
+    "bench": "node --experimental-strip-types benchmark/run.ts",
+    "bench:report": "node --experimental-strip-types benchmark/report.ts"
   },
   "peerDependencies": {
     "@earendil-works/pi-ai": "*",
     "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*",
     "typebox": "*"
   },
   "devDependencies": {
     "@earendil-works/pi-ai": "1.12.0",
     "@earendil-works/pi-coding-agent": "1.12.0",
+    "@earendil-works/pi-tui": "1.12.0",
     "@types/node": "^24.0.0",
+    "gpt-tokenizer": "^4.1.2",
+    "hyparquet": "^1.35.3",
     "typebox": "^1.3.0",
     "typescript": "^5.9.3"
   }

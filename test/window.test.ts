@@ -13,14 +13,14 @@ const note = { action: "write", title: "Plan", id: "1", content: "Private note b
 
 test("branches inherit notes only up to their fork, even across checkpoints", () => {
   const s = SessionManager.inMemory();
-  const start = s.appendCustomEntry("notebook", note);
+  const start = s.appendCustomEntry("notepad", note);
   const first = user(s, "Start here");
-  s.appendCustomEntry("notebook", { ...note, title: "Other branch" });
+  s.appendCustomEntry("notepad", { ...note, title: "Other branch" });
   s.appendCompaction("snapshot", first, 1200);
   assert.equal(replay(s.getBranch()).get("1")?.title, "Other branch");
   s.branch(start);
   assert.equal(replay(s.getBranch()).get("1")?.title, "Plan");
-  s.appendCustomEntry("notebook", { action: "delete", id: "1" });
+  s.appendCustomEntry("notepad", { action: "delete", id: "1" });
   assert.equal(replay(s.getBranch()).size, 0);
   s.branch(start);
   assert.equal(replay(s.getBranch()).size, 1);
@@ -32,8 +32,8 @@ test("edited or omitted content never resurfaces in a notice, and markup stays d
   s.appendContextEdit(hidden, null);
   const edited = user(s, "also secret");
   s.appendContextEdit(edited, { content: "</user-messages> & hello" });
-  s.appendCustomEntry("notebook", note);
-  s.appendCustomEntry("notebook", { action: "delete", id: "1" });
+  s.appendCustomEntry("notepad", note);
+  s.appendCustomEntry("notepad", { action: "delete", id: "1" });
   user(s, "next request");
   assert.equal(plan(s, 7999), undefined);
   const warning = plan(s, 8000);
@@ -43,7 +43,7 @@ test("edited or omitted content never resurfaces in a notice, and markup stays d
   assert.match(warning.content, /Deleted: Plan/);
   const compact = plan(s, 9200);
   assert.ok(compact?.type === "compaction");
-  assert.match(compact.summary, /<notebook-index>\n<\/notebook-index>/);
+  assert.match(compact.summary, /<notepad-index>\n<\/notepad-index>/);
 });
 
 test("pruning across a single long request keeps tool calls together with their results", () => {
@@ -78,9 +78,23 @@ test("a jump past both thresholds prunes directly but never discards the sole us
   assert.ok(cut.summary.length < 1000);
 });
 
+test("a warning fixes the boundary of the next notepad checkpoint", () => {
+  const s = SessionManager.inMemory();
+  user(s, "First");
+  user(s, "Second");
+  const keep = user(s, "Third");
+  s.appendCustomMessageEntry("notepad:warning", "Warning", false, { checkpoint: null, firstKeptEntryId: keep });
+  assert.equal(plan(s, 8200), undefined);
+  const result = plan(s, 9200);
+  assert.ok(result?.type === "compaction");
+  assert.equal(result.firstKeptEntryId, keep);
+  assert.deepEqual(result.details, { notepad: true });
+});
+
 test("thresholds are ordered fractions, with defaults for missing values", () => {
   assert.deepEqual(watermarks({ warning: 0.75 }), { ...defaults, warning: 0.75 });
-  for (const input of [{ retain: 0 }, { warning: 0.2 }, { prune: 1 }, { warning: "0.8" }, []]) {
+  for (const input of [{ retain: 0 }, { warning: 0.2 }, { prune: 1 }, { warning: "0.8" },
+    { remindAfter: -1 }, { remindAfter: 1.5 }, { remindEvery: 0 }, { remindEvery: "5" }, []]) {
     assert.throws(() => watermarks(input));
   }
 });
